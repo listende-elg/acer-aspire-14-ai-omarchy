@@ -1,0 +1,11 @@
+--- x1e80100.conf.orig	2027-01-01 15:50:08.091998386 +0100
++++ /usr/share/alsa/ucm2/Qualcomm/x1e80100/x1e80100.conf	2027-01-01 15:50:32.178868951 +0100
+@@ -108,7 +108,7 @@
+ 	Condition {
+ 		Type RegexMatch
+ 		String "${var:DMI_info}"
+-		Regex "SX1-Aspire 16 AI-Venue_SX1"
++		Regex "SX1-Aspire 1[46] AI-(Venue|Tiguan)_SX1"
+ 	}
+ 	True.Include.aspire16ai.File "/Qualcomm/x1e80100/ACER-Aspire-16-AI.conf"
+ }

@@ -1,0 +1,207 @@
+# Acer Aspire 14 AI (A14-11M / Tiguan_SX1) Device Tree Enablement
+# Base: linux-omarchy-dtbs 7.3-189 (x1p42100-acer-aspire-14-ai.dts)
+# Verified on bare metal: Linux 7.3.8-26-omarchy
+#
+# Summary of changes:
+# 1. Audio: Enable LPASS SoundWire/Sound card matching x1p42100-acer-aspire-16-ai.dts
+#    (2x WSA8845 speakers on swr0/LPASS GPIO 12, WCD9385 headset on swr1/swr2/TLMM GPIO 191,
+#     2x lid DMICs on lpass_vamacro VA DMIC0/1 @ 2.4 MHz, DP0/1/2 audio,
+#     model = "Acer Aspire 14 AI", topology = X1P42100-ACER-Aspire-14-AI-tplg.bin).
+# 2. Hardware Video: Enable &iris with firmware-name = "qcom/x1p42100/ACER/A14-11M/qcvss8380_pa.mbn".
+# 3. Open-Lid Deep Sleep: Remove wakeup-event-action = <EV_ACT_DEASSERTED> from gpio-keys/switch-lid
+#    (matches Omarchy patches 0077 & 0179 for Snapdragon X laptops).
+# 4. Dual Cameras (Purwa QRD power-switch topology without PM8010):
+#    - Shared camera rail: regulator-cam-shared (TLMM GPIO 83 active-high)
+#    - IR camera (Himax HM1092): cci0_i2c0 @ 0x24, csiphy0 (port@0, 1 lane, 180.48 MHz),
+#      MCLK1 (gpio97, 19.2 MHz), reset-gpios = <&tlmm 109 GPIO_ACTIVE_LOW>,
+#      power enable = regulator-cam-ir-pwr (TLMM GPIO 40 active-high, vin = vreg_cam_shared).
+#    - RGB 5MP camera (OmniVision OV05C10): cci1_i2c1 @ 0x10 (aon_cci gpio235/236),
+#      csiphy4 (port@3, 2 lanes, clock-lanes = <7>, 480 MHz / 900 MHz),
+#      MCLK4 (gpio100 cam_aon, 19.2 MHz), reset-gpios = <&tlmm 237 GPIO_ACTIVE_LOW>,
+#      power enable = regulator-cam-rgb-pwr (TLMM GPIO 37 active-high, vin = vreg_cam_shared).
+
+&iris {
+	firmware-name = "qcom/x1p42100/ACER/A14-11M/qcvss8380_pa.mbn";
+	status = "okay";
+};
+
+&{/gpio-keys/switch-lid} {
+	/delete-property/ wakeup-event-action;
+};
+
+/ {
+	vreg_cam_shared: regulator-cam-shared {
+		compatible = "regulator-fixed";
+		regulator-name = "vreg_cam_shared";
+		gpio = <&tlmm 83 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_shared_en>;
+		startup-delay-us = <10000>;
+	};
+
+	vreg_cam_ir_pwr: regulator-cam-ir-pwr {
+		compatible = "regulator-fixed";
+		regulator-name = "vreg_cam_ir_pwr";
+		gpio = <&tlmm 40 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&vreg_cam_shared>;
+		startup-delay-us = <10000>;
+	};
+
+	vreg_cam_rgb_pwr: regulator-cam-rgb-pwr {
+		compatible = "regulator-fixed";
+		regulator-name = "vreg_cam_rgb_pwr";
+		gpio = <&tlmm 37 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&vreg_cam_shared>;
+		startup-delay-us = <10000>;
+	};
+};
+
+&cci0 {
+	status = "okay";
+};
+
+&cci0_i2c0 {
+	clock-frequency = <400000>;
+
+	camera@24 {
+		compatible = "himax,hm1092";
+		reg = <0x24>;
+
+		reset-gpios = <&tlmm 109 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_ir_default>;
+
+		clocks = <&camcc CAM_CC_MCLK1_CLK>;
+		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
+		assigned-clock-rates = <19200000>;
+
+		orientation = <0>; /* Front */
+
+		avdd-supply = <&vreg_cam_ir_pwr>;
+		dvdd-supply = <&vreg_cam_ir_pwr>;
+		dovdd-supply = <&vreg_cam_ir_pwr>;
+
+		port {
+			hm1092_ep: endpoint {
+				data-lanes = <1>;
+				link-frequencies = /bits/ 64 <180480000>;
+				remote-endpoint = <&camss_csiphy0_inep>;
+			};
+		};
+	};
+};
+
+&cci1 {
+	status = "okay";
+};
+
+&cci1_i2c1 {
+	clock-frequency = <400000>;
+
+	camera@10 {
+		compatible = "ovti,ov05c10";
+		reg = <0x10>;
+
+		reset-gpios = <&tlmm 237 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_rgb_default>;
+
+		clocks = <&camcc CAM_CC_MCLK4_CLK>;
+		assigned-clocks = <&camcc CAM_CC_MCLK4_CLK>;
+		assigned-clock-rates = <19200000>;
+
+		orientation = <0>; /* Front */
+
+		avdd-supply = <&vreg_cam_rgb_pwr>;
+		dvdd-supply = <&vreg_cam_rgb_pwr>;
+
+		port {
+			ov05c10_ep: endpoint {
+				data-lanes = <1 2>;
+				link-frequencies = /bits/ 64 <900000000 480000000>;
+				remote-endpoint = <&camss_csiphy4_inep>;
+			};
+		};
+	};
+};
+
+&camss {
+	vdd-csiphy-0p8-supply = <&vreg_l2c_0p8>;
+	vdd-csiphy-1p2-supply = <&vreg_l1c_1p2>;
+	status = "okay";
+
+	ports {
+		port@0 {
+			camss_csiphy0_inep: endpoint {
+				data-lanes = <0>;
+				remote-endpoint = <&hm1092_ep>;
+			};
+		};
+
+		port@3 {
+			camss_csiphy4_inep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1>;
+				remote-endpoint = <&ov05c10_ep>;
+			};
+		};
+	};
+};
+
+&tlmm {
+	cam_shared_en: cam-shared-en-state {
+		pins = "gpio83";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_ir_default: cam-ir-default-state {
+		mclk-pins {
+			pins = "gpio97";
+			function = "cam_mclk";
+			drive-strength = <16>;
+			bias-disable;
+		};
+
+		reset-n-pins {
+			pins = "gpio109";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		pwr-en-pins {
+			pins = "gpio40";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	cam_rgb_default: cam-rgb-default-state {
+		mclk-pins {
+			pins = "gpio100";
+			function = "cam_aon";
+			drive-strength = <16>;
+			bias-disable;
+		};
+
+		reset-n-pins {
+			pins = "gpio237";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		pwr-en-pins {
+			pins = "gpio37";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+};

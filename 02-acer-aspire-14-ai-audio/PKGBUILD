@@ -1,0 +1,25 @@
+pkgname=acer-aspire-14-ai-audio
+pkgver=1
+pkgrel=1
+pkgdesc='Speaker and microphone topology for the Acer Aspire 14 AI (A14-11M)'
+arch=('aarch64')
+url='https://github.com/omacom/omarchy-pkgs'
+license=('BSD-3-Clause')
+groups=('omarchy-platform-qualcomm')
+depends=('alsa-ucm-conf>=1.2.16.1.r45.gd260eed-12')
+makedepends=('alsa-topology-conf' 'alsa-utils' 'git' 'm4')
+_commit='d6bb205aca5f4b8fa6b2f44cf8b5f6a081cbf037'
+source=("git+https://github.com/linux-msm/audioreach-topology.git#commit=${_commit}")
+sha256sums=('SKIP')
+
+build() {
+  cd audioreach-topology
+  m4 -I . x1e80100/X1E80100-LENOVO-Thinkpad-T14s.m4 > X1P42100-ACER-Aspire-14-AI-tplg.conf
+  alsatplg -c X1P42100-ACER-Aspire-14-AI-tplg.conf -o X1P42100-ACER-Aspire-14-AI-tplg.bin
+  xz -z -c X1P42100-ACER-Aspire-14-AI-tplg.bin > X1P42100-ACER-Aspire-14-AI-tplg.bin.xz
+}
+
+package() {
+  install -Dm644 audioreach-topology/X1P42100-ACER-Aspire-14-AI-tplg.bin.xz \
+    "${pkgdir}/usr/lib/firmware/qcom/x1e80100/X1P42100-ACER-Aspire-14-AI-tplg.bin.xz"
+}

@@ -1,0 +1,109 @@
+--- ov05c10-kmod/ov05c10.c.orig	2027-01-01 16:20:33.168872510 +0100
++++ ov05c10-kmod/ov05c10.c	2027-01-01 16:25:17.917897397 +0100
+@@ -433,20 +433,6 @@
+ 
+ static const struct ov05c10_mode supported_modes[] = {
+ 	{
+-		.width = 2888,
+-		.height = 1808,
+-		.hts = 1608,
+-		.vts_def = 3640,
+-		.vts_min = 3640,
+-		.code = MEDIA_BUS_FMT_SGRBG10_1X10,
+-		.fps = 30,
+-		.reg_list = {
+-			.num_of_regs = ARRAY_SIZE(mode_2888_1808_30fps),
+-			.regs = mode_2888_1808_30fps,
+-		},
+-		.link_freq_index = 0,
+-	},
+-	{
+ 		.width = 2800,
+ 		.height = 1576,
+ 		.hts = 758,
+@@ -513,7 +499,6 @@
+ 	struct v4l2_subdev_state *state;
+ 	const struct v4l2_mbus_framefmt *format;
+ 	s64 exposure_max;
+-	u64 vts;
+ 	int ret;
+ 
+ 	state = v4l2_subdev_get_locked_active_state(&ov05c10->sd);
+@@ -521,27 +506,15 @@
+ 
+ 	/* Propagate change of current control to all related controls */
+ 	if (ctrl->id == V4L2_CID_VBLANK) {
+-		ret = cci_write(ov05c10->regmap, REG_PAGE_FLAG, PAGE_1, NULL);
+-		if (ret) {
+-			dev_err(&client->dev, "failed to set page\n");
+-			goto err;
+-		}
+-
+-		ret = cci_read(ov05c10->regmap, REG_TIMING_VTS, &vts, NULL);
+-		if (ret) {
+-			dev_err(&client->dev, "failed to read VTS\n");
+-			goto err;
+-		}
+-
+ 		/* Update max exposure while meeting expected vblanking */
+-		exposure_max = vts - OV05C10_EXPOSURE_MARGIN;
++		exposure_max = ov05c10->cur_mode->height + ctrl->val - OV05C10_EXPOSURE_MARGIN;
+ 		__v4l2_ctrl_modify_range(ov05c10->exposure,
+ 			ov05c10->exposure->minimum, exposure_max,
+ 			ov05c10->exposure->step,
+-			ov05c10->cur_mode->height - OV05C10_EXPOSURE_MARGIN);
++			min(ov05c10->exposure->val, (s32)exposure_max));
+ 	}
+ 	/* V4L2 controls values will be applied only when power is already up */
+-	if (!pm_runtime_get_if_in_use(&client->dev))
++	if (pm_runtime_get_if_in_use(&client->dev) <= 0)
+ 		return 0;
+ 
+ 	ret = cci_write(ov05c10->regmap, REG_PAGE_FLAG, PAGE_1, NULL);
+@@ -606,7 +579,7 @@
+ 
+ 	ov05c10->link_freq = v4l2_ctrl_new_int_menu(ctrl_hdlr,
+ 		&ov05c10_ctrl_ops, V4L2_CID_LINK_FREQ,
+-		ARRAY_SIZE(ov05c10_link_freq_menu_items) - 1, 0,
++		ARRAY_SIZE(ov05c10_link_freq_menu_items) - 1, ov05c10->cur_mode->link_freq_index,
+ 		ov05c10_link_freq_menu_items);
+ 	if (ov05c10->link_freq)
+ 		ov05c10->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+@@ -1010,7 +983,7 @@
+ 					     "failed to get dvdd regulator\n");
+ 	}
+ 
+-	ov05c10->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_LOW);
++	ov05c10->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
+ 	if (IS_ERR(ov05c10->reset))
+ 		return dev_err_probe(dev, PTR_ERR(ov05c10->reset),
+ 				     "failed to get reset gpio\n");
+@@ -1069,7 +1042,7 @@
+ 	if (ov05c10->reset) {
+ 		gpiod_set_value_cansleep(ov05c10->reset, 0);
+ 		/* 5ms to wait ready after XSHUTDN assert */
+-		usleep_range(5000, 5500);
++		usleep_range(10000, 11000);
+ 	}
+ 
+ 	return 0;
+@@ -1197,11 +1170,19 @@
+ 
+ MODULE_DEVICE_TABLE(acpi, ov05c10_acpi_ids);
+ 
++static const struct of_device_id ov05c10_of_ids[] = {
++	{ .compatible = "ovti,ov05c10" },
++	{}
++};
++MODULE_DEVICE_TABLE(of, ov05c10_of_ids);
++
++
+ static struct i2c_driver ov05c10_i2c_driver = {
+ 	.driver = {
+ 		.name  = "ov05c10",
+ 		.pm = pm_ptr(&ov05c10_pm_ops),
+ 		.acpi_match_table = ACPI_PTR(ov05c10_acpi_ids),
++		.of_match_table = ov05c10_of_ids,
+ 	},
+ 	.probe = ov05c10_probe,
+ 	.remove = ov05c10_remove,
